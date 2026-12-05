@@ -1,0 +1,248 @@
+{
+  "entities": {
+    "FamilyTree": {
+      "title": "FamilyTree",
+      "description": "Metadata and access-control configuration for a VanshVriksha family tree.",
+      "type": "object",
+      "properties": {
+        "ownerUid": {
+          "type": "string",
+          "description": "UID of the authenticated user who owns the tree."
+        },
+        "ownerName": {
+          "type": "string",
+          "description": "Display name of the tree owner."
+        },
+        "title": {
+          "type": "string",
+          "description": "English title of the family tree."
+        },
+        "titleHi": {
+          "type": "string",
+          "description": "Optional Hindi (Devanagari) title of the family tree."
+        },
+        "visibility": {
+          "type": "string",
+          "enum": ["private", "public"],
+          "description": "Whether the tree is private or publicly readable."
+        },
+        "defaultLang": {
+          "type": "string",
+          "enum": ["en", "hi"],
+          "description": "Preferred display language for the tree."
+        },
+        "rootViewerMemberId": {
+          "type": "string",
+          "description": "Optional member ID used as default kinship perspective."
+        },
+        "memberCount": {
+          "type": "integer",
+          "description": "Total number of members in this tree."
+        },
+        "editorUids": {
+          "type": "array",
+          "description": "Bounded list (<= 50) of collaborator UIDs with edit access."
+        },
+        "viewerUids": {
+          "type": "array",
+          "description": "Bounded list (<= 100) of collaborator UIDs with read-only access."
+        },
+        "accessUids": {
+          "type": "array",
+          "description": "Bounded list (<= 150) containing ownerUid, editorUids, and viewerUids for scoped queries."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when created (FieldValue.serverTimestamp())."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when last updated (FieldValue.serverTimestamp())."
+        }
+      },
+      "required": [
+        "ownerUid",
+        "ownerName",
+        "title",
+        "visibility",
+        "defaultLang",
+        "memberCount",
+        "editorUids",
+        "viewerUids",
+        "accessUids",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "FamilyMember": {
+      "title": "FamilyMember",
+      "description": "Individual person node inside a family tree with bilingual name, lineage links, portrait thumbnail, and milestones.",
+      "type": "object",
+      "properties": {
+        "treeId": {
+          "type": "string",
+          "description": "Parent tree document ID."
+        },
+        "ownerUid": {
+          "type": "string",
+          "description": "Owner UID copied from the parent tree."
+        },
+        "accessUids": {
+          "type": "array",
+          "description": "Denormalized list of UIDs permitted to view this member."
+        },
+        "editorUids": {
+          "type": "array",
+          "description": "Denormalized list of UIDs permitted to edit this member."
+        },
+        "name": {
+          "type": "string",
+          "description": "Full name in English."
+        },
+        "nameHi": {
+          "type": "string",
+          "description": "Optional full name in Devanagari Hindi."
+        },
+        "gender": {
+          "type": "string",
+          "enum": ["M", "F"],
+          "description": "Gender code used for Indian kinship resolution and card styling."
+        },
+        "deceased": {
+          "type": "boolean",
+          "description": "Whether the member is remembered as Late."
+        },
+        "birthDate": {
+          "type": "string",
+          "description": "Optional birth date in YYYY-MM-DD or YYYY format."
+        },
+        "anniversaryDate": {
+          "type": "string",
+          "description": "Optional wedding anniversary date in YYYY-MM-DD or MM-DD format."
+        },
+        "city": {
+          "type": "string",
+          "description": "Optional hometown or current city."
+        },
+        "note": {
+          "type": "string",
+          "description": "Optional life story or milestone note."
+        },
+        "photoBase64": {
+          "type": "string",
+          "description": "Optional compressed square JPEG portrait thumbnail as base64 data URI (<= 65 KB)."
+        },
+        "fatherId": {
+          "type": "string",
+          "description": "Optional member ID of father."
+        },
+        "motherId": {
+          "type": "string",
+          "description": "Optional member ID of mother."
+        },
+        "spouseIds": {
+          "type": "array",
+          "description": "Bounded list (<= 5) of linked spouse member IDs."
+        },
+        "subTreeLabel": {
+          "type": "string",
+          "description": "Optional branch or in-law family sub-tree label."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when created (FieldValue.serverTimestamp())."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when last updated (FieldValue.serverTimestamp())."
+        }
+      },
+      "required": [
+        "treeId",
+        "ownerUid",
+        "accessUids",
+        "editorUids",
+        "name",
+        "gender",
+        "deceased",
+        "spouseIds",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "TreeSharingConfig": {
+      "title": "TreeSharingConfig",
+      "description": "Owner-only private sharing code configuration for a family tree.",
+      "type": "object",
+      "properties": {
+        "treeId": { "type": "string" },
+        "ownerUid": { "type": "string" },
+        "shareCode": { "type": "string" },
+        "shareRole": { "type": "string", "enum": ["viewer", "editor"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["treeId", "ownerUid", "shareCode", "shareRole", "createdAt", "updatedAt"]
+    },
+    "ShareCodeLookup": {
+      "title": "ShareCodeLookup",
+      "description": "Direct-lookup document keyed by invite code allowing invited family members to resolve tree metadata and submit a join request.",
+      "type": "object",
+      "properties": {
+        "code": { "type": "string" },
+        "treeId": { "type": "string" },
+        "treeTitle": { "type": "string" },
+        "ownerUid": { "type": "string" },
+        "ownerName": { "type": "string" },
+        "grantedRole": { "type": "string", "enum": ["viewer", "editor"] },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["code", "treeId", "treeTitle", "ownerUid", "ownerName", "grantedRole", "active", "createdAt", "updatedAt"]
+    },
+    "JoinRequest": {
+      "title": "JoinRequest",
+      "description": "Request from a signed-in user to join a private family tree pending owner approval.",
+      "type": "object",
+      "properties": {
+        "treeId": { "type": "string" },
+        "ownerUid": { "type": "string" },
+        "requesterUid": { "type": "string" },
+        "requesterName": { "type": "string" },
+        "note": { "type": "string" },
+        "requestedRole": { "type": "string", "enum": ["viewer", "editor"] },
+        "status": { "type": "string", "enum": ["pending", "approved", "declined"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["treeId", "ownerUid", "requesterUid", "requesterName", "requestedRole", "status", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/trees/{treeId}": {
+      "schema": { "$ref": "#/entities/FamilyTree" },
+      "description": "Family tree root documents scoped by accessUids."
+    },
+    "/trees/{treeId}/members/{memberId}": {
+      "schema": { "$ref": "#/entities/FamilyMember" },
+      "description": "Individual family member nodes with denormalized accessUids and editorUids."
+    },
+    "/trees/{treeId}/private/{docId}": {
+      "schema": { "$ref": "#/entities/TreeSharingConfig" },
+      "description": "Owner-only private sharing settings document at docId == 'sharing'."
+    },
+    "/shareCodes/{code}": {
+      "schema": { "$ref": "#/entities/ShareCodeLookup" },
+      "description": "Invite code lookup records supporting single-doc get without list enumeration."
+    },
+    "/trees/{treeId}/joinRequests/{requestId}": {
+      "schema": { "$ref": "#/entities/JoinRequest" },
+      "description": "Join requests keyed by requester UID with owner approval workflow."
+    }
+  }
+}

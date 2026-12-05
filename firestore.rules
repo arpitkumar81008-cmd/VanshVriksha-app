@@ -1,0 +1,364 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global safety net: deny all access unless explicitly matched below
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- GLOBAL HELPER PRIMITIVES ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidShareCodeId(code) {
+      return code is string && code.size() >= 6 && code.size() <= 12 && code.matches('^[A-Z0-9]+$');
+    }
+
+    function isBoundedStringList(arr, maxLen) {
+      return arr is list && arr.size() <= maxLen && (arr.size() == 0 || arr[0] is string);
+    }
+
+    function isValidOptionalString(data, field, maxLen) {
+      return !(field in data) || (data[field] is string && data[field].size() <= maxLen);
+    }
+
+    // --- ENTITY VALIDATION BLUEPRINTS ---
+    function isValidTree(data) {
+      return data.ownerUid is string && data.ownerUid.size() >= 1 && data.ownerUid.size() <= 128 &&
+             data.ownerName is string && data.ownerName.size() >= 1 && data.ownerName.size() <= 80 &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 80 &&
+             isValidOptionalString(data, 'titleHi', 80) &&
+             (data.visibility == 'private' || data.visibility == 'public') &&
+             (data.defaultLang == 'en' || data.defaultLang == 'hi') &&
+             isValidOptionalString(data, 'rootViewerMemberId', 128) &&
+             data.memberCount is int && data.memberCount >= 0 && data.memberCount <= 500 &&
+             isBoundedStringList(data.editorUids, 50) &&
+             isBoundedStringList(data.viewerUids, 100) &&
+             data.accessUids is list && data.accessUids.size() >= 1 && data.accessUids.size() <= 150 &&
+             data.accessUids[0] is string &&
+             data.ownerUid in data.accessUids;
+    }
+
+    function isValidMember(data, treeId) {
+      return data.treeId == treeId &&
+             data.ownerUid is string && data.ownerUid.size() >= 1 && data.ownerUid.size() <= 128 &&
+             data.accessUids is list && data.accessUids.size() >= 1 && data.accessUids.size() <= 150 &&
+             data.accessUids[0] is string &&
+             isBoundedStringList(data.editorUids, 50) &&
+             data.name is string && data.name.size() >= 1 && data.name.size() <= 80 &&
+             isValidOptionalString(data, 'nameHi', 80) &&
+             (data.gender == 'M' || data.gender == 'F') &&
+             data.deceased is bool &&
+             isValidOptionalString(data, 'birthDate', 20) &&
+             isValidOptionalString(data, 'anniversaryDate', 20) &&
+             isValidOptionalString(data, 'city', 80) &&
+             isValidOptionalString(data, 'note', 400) &&
+             isValidOptionalString(data, 'photoBase64', 65000) &&
+             isValidOptionalString(data, 'fatherId', 128) &&
+             isValidOptionalString(data, 'motherId', 128) &&
+             isBoundedStringList(data.spouseIds, 5) &&
+             isValidOptionalString(data, 'subTreeLabel', 60);
+    }
+
+    function isValidSharingConfig(data, treeId) {
+      return data.treeId == treeId &&
+             data.ownerUid is string && data.ownerUid.size() >= 1 && data.ownerUid.size() <= 128 &&
+             isValidShareCodeId(data.shareCode) &&
+             (data.shareRole == 'viewer' || data.shareRole == 'editor');
+    }
+
+    function isValidShareCode(data, code) {
+      return data.code == code &&
+             isValidId(data.treeId) &&
+             data.treeTitle is string && data.treeTitle.size() >= 1 && data.treeTitle.size() <= 80 &&
+             data.ownerUid is string && data.ownerUid.size() >= 1 && data.ownerUid.size() <= 128 &&
+             data.ownerName is string && data.ownerName.size() >= 1 && data.ownerName.size() <= 80 &&
+             (data.grantedRole == 'viewer' || data.grantedRole == 'editor') &&
+             data.active is bool;
+    }
+
+    function isValidJoinRequest(data, treeId) {
+      return data.treeId == treeId &&
+             data.ownerUid is string && data.ownerUid.size() >= 1 && data.ownerUid.size() <= 128 &&
+             data.requesterUid is string && data.requesterUid.size() >= 1 && data.requesterUid.size() <= 128 &&
+             data.requesterName is string && data.requesterName.size() >= 1 && data.requesterName.size() <= 80 &&
+             isValidOptionalString(data, 'note', 200) &&
+             (data.requestedRole == 'viewer' || data.requestedRole == 'editor') &&
+             (data.status == 'pending' || data.status == 'approved' || data.status == 'declined');
+    }
+
+    // --- /trees/{treeId} ---
+    match /trees/{treeId} {
+      allow get: if isSignedIn() && isValidId(treeId) && (
+        request.auth.uid in existing().accessUids ||
+        existing().visibility == 'public'
+      );
+
+      allow list: if isSignedIn() && (
+        request.auth.uid in resource.data.accessUids ||
+        resource.data.visibility == 'public'
+      );
+
+      allow create: if isSignedIn() &&
+                       isValidId(treeId) &&
+                       isValidTree(incoming()) &&
+                       incoming().ownerUid == request.auth.uid &&
+                       incoming().keys().hasAll([
+                         'ownerUid', 'ownerName', 'title', 'visibility', 'defaultLang',
+                         'memberCount', 'editorUids', 'viewerUids', 'accessUids',
+                         'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'ownerUid', 'ownerName', 'title', 'titleHi', 'visibility',
+                         'defaultLang', 'rootViewerMemberId', 'memberCount',
+                         'editorUids', 'viewerUids', 'accessUids',
+                         'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+                       incoming().updatedAt is timestamp && incoming().updatedAt <= request.time;
+
+      allow update: if isSignedIn() &&
+                       isValidId(treeId) &&
+                       isValidTree(incoming()) &&
+                       incoming().ownerUid == existing().ownerUid &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().updatedAt is timestamp && incoming().updatedAt <= request.time && (
+                         // Action 1: Owner modifies tree settings, metadata, or membership arrays
+                         (
+                           existing().ownerUid == request.auth.uid &&
+                           incoming().diff(existing()).affectedKeys().hasOnly([
+                             'title', 'titleHi', 'visibility', 'defaultLang',
+                             'rootViewerMemberId', 'memberCount',
+                             'editorUids', 'viewerUids', 'accessUids', 'updatedAt'
+                           ])
+                         ) ||
+                         // Action 2: Collaborator editor updates member count / view settings only
+                         (
+                           request.auth.uid in existing().editorUids &&
+                           incoming().diff(existing()).affectedKeys().hasOnly([
+                             'rootViewerMemberId', 'memberCount', 'defaultLang', 'updatedAt'
+                           ])
+                         )
+                       );
+
+      allow delete: if isSignedIn() && isValidId(treeId) && existing().ownerUid == request.auth.uid;
+
+      // --- /trees/{treeId}/members/{memberId} ---
+      match /members/{memberId} {
+        allow get: if isSignedIn() && isValidId(treeId) && isValidId(memberId) &&
+                      request.auth.uid in existing().accessUids;
+
+        allow list: if isSignedIn() && request.auth.uid in resource.data.accessUids;
+
+        allow create: if isSignedIn() &&
+                         isValidId(treeId) &&
+                         isValidId(memberId) &&
+                         isValidMember(incoming(), treeId) &&
+                         incoming().keys().hasAll([
+                           'treeId', 'ownerUid', 'accessUids', 'editorUids',
+                           'name', 'gender', 'deceased', 'spouseIds',
+                           'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'treeId', 'ownerUid', 'accessUids', 'editorUids',
+                           'name', 'nameHi', 'gender', 'deceased',
+                           'birthDate', 'anniversaryDate', 'city', 'note',
+                           'photoBase64', 'fatherId', 'motherId', 'spouseIds',
+                           'subTreeLabel', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+                         incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                         existsAfter(/databases/$(database)/documents/trees/$(treeId)) &&
+                         (
+                           getAfter(/databases/$(database)/documents/trees/$(treeId)).data.ownerUid == request.auth.uid ||
+                           request.auth.uid in getAfter(/databases/$(database)/documents/trees/$(treeId)).data.editorUids
+                         ) &&
+                         incoming().ownerUid == getAfter(/databases/$(database)/documents/trees/$(treeId)).data.ownerUid;
+
+        allow update: if isSignedIn() &&
+                         isValidId(treeId) &&
+                         isValidId(memberId) &&
+                         isValidMember(incoming(), treeId) &&
+                         incoming().treeId == existing().treeId &&
+                         incoming().ownerUid == existing().ownerUid &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().updatedAt is timestamp && incoming().updatedAt <= request.time && (
+                           // Action 1: Owner updates member profile or syncs denormalized access arrays
+                           (
+                             existing().ownerUid == request.auth.uid &&
+                             incoming().diff(existing()).affectedKeys().hasOnly([
+                               'accessUids', 'editorUids',
+                               'name', 'nameHi', 'gender', 'deceased',
+                               'birthDate', 'anniversaryDate', 'city', 'note',
+                               'photoBase64', 'fatherId', 'motherId', 'spouseIds',
+                               'subTreeLabel', 'updatedAt'
+                             ])
+                           ) ||
+                           // Action 2: Collaborator editor edits member profile fields only
+                           (
+                             request.auth.uid in existing().editorUids &&
+                             incoming().diff(existing()).affectedKeys().hasOnly([
+                               'name', 'nameHi', 'gender', 'deceased',
+                               'birthDate', 'anniversaryDate', 'city', 'note',
+                               'photoBase64', 'fatherId', 'motherId', 'spouseIds',
+                               'subTreeLabel', 'updatedAt'
+                             ])
+                           )
+                         );
+
+        allow delete: if isSignedIn() && isValidId(treeId) && isValidId(memberId) && (
+          existing().ownerUid == request.auth.uid ||
+          request.auth.uid in existing().editorUids
+        );
+      }
+
+      // --- /trees/{treeId}/private/{docId} (Owner-only sharing config) ---
+      match /private/{docId} {
+        allow get: if isSignedIn() && isValidId(treeId) && docId == 'sharing' &&
+                      existing().ownerUid == request.auth.uid;
+
+        allow list: if false;
+
+        allow create: if isSignedIn() &&
+                         isValidId(treeId) &&
+                         docId == 'sharing' &&
+                         isValidSharingConfig(incoming(), treeId) &&
+                         incoming().ownerUid == request.auth.uid &&
+                         incoming().keys().hasAll([
+                           'treeId', 'ownerUid', 'shareCode', 'shareRole', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'treeId', 'ownerUid', 'shareCode', 'shareRole', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+                         incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                         get(/databases/$(database)/documents/trees/$(treeId)).data.ownerUid == request.auth.uid;
+
+        allow update: if isSignedIn() &&
+                         isValidId(treeId) &&
+                         docId == 'sharing' &&
+                         isValidSharingConfig(incoming(), treeId) &&
+                         existing().ownerUid == request.auth.uid &&
+                         incoming().ownerUid == existing().ownerUid &&
+                         incoming().treeId == existing().treeId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'shareCode', 'shareRole', 'updatedAt'
+                         ]);
+
+        allow delete: if isSignedIn() && isValidId(treeId) && docId == 'sharing' &&
+                         existing().ownerUid == request.auth.uid;
+      }
+
+      // --- /trees/{treeId}/joinRequests/{requestId} ---
+      match /joinRequests/{requestId} {
+        allow get: if isSignedIn() && isValidId(treeId) && isValidId(requestId) && (
+          existing().requesterUid == request.auth.uid ||
+          existing().ownerUid == request.auth.uid
+        );
+
+        allow list: if isSignedIn() && (
+          resource.data.ownerUid == request.auth.uid ||
+          resource.data.requesterUid == request.auth.uid
+        );
+
+        allow create: if isSignedIn() &&
+                         isValidId(treeId) &&
+                         isValidId(requestId) &&
+                         requestId == request.auth.uid &&
+                         isValidJoinRequest(incoming(), treeId) &&
+                         incoming().requesterUid == request.auth.uid &&
+                         incoming().status == 'pending' &&
+                         incoming().keys().hasAll([
+                           'treeId', 'ownerUid', 'requesterUid', 'requesterName',
+                           'requestedRole', 'status', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'treeId', 'ownerUid', 'requesterUid', 'requesterName',
+                           'note', 'requestedRole', 'status', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+                         incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                         exists(/databases/$(database)/documents/trees/$(treeId)) &&
+                         get(/databases/$(database)/documents/trees/$(treeId)).data.ownerUid == incoming().ownerUid &&
+                         incoming().ownerUid != request.auth.uid;
+
+        allow update: if isSignedIn() &&
+                         isValidId(treeId) &&
+                         isValidId(requestId) &&
+                         isValidJoinRequest(incoming(), treeId) &&
+                         existing().status == 'pending' &&
+                         incoming().treeId == existing().treeId &&
+                         incoming().ownerUid == existing().ownerUid &&
+                         incoming().requesterUid == existing().requesterUid &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                         (
+                           // Action: Owner approves or declines a pending request (terminal lock)
+                           existing().ownerUid == request.auth.uid &&
+                           (incoming().status == 'approved' || incoming().status == 'declined') &&
+                           incoming().diff(existing()).affectedKeys().hasOnly([
+                             'status', 'requestedRole', 'updatedAt'
+                           ])
+                         );
+
+        allow delete: if isSignedIn() && isValidId(treeId) && isValidId(requestId) && (
+          existing().requesterUid == request.auth.uid ||
+          existing().ownerUid == request.auth.uid
+        );
+      }
+    }
+
+    // --- /shareCodes/{code} ---
+    match /shareCodes/{code} {
+      allow get: if isSignedIn() && isValidShareCodeId(code);
+      allow list: if false;
+
+      allow create: if isSignedIn() &&
+                       isValidShareCodeId(code) &&
+                       isValidShareCode(incoming(), code) &&
+                       incoming().ownerUid == request.auth.uid &&
+                       incoming().keys().hasAll([
+                         'code', 'treeId', 'treeTitle', 'ownerUid', 'ownerName',
+                         'grantedRole', 'active', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'code', 'treeId', 'treeTitle', 'ownerUid', 'ownerName',
+                         'grantedRole', 'active', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+                       incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                       get(/databases/$(database)/documents/trees/$(incoming().treeId)).data.ownerUid == request.auth.uid;
+
+      allow update: if isSignedIn() &&
+                       isValidShareCodeId(code) &&
+                       isValidShareCode(incoming(), code) &&
+                       existing().ownerUid == request.auth.uid &&
+                       incoming().ownerUid == existing().ownerUid &&
+                       incoming().code == existing().code &&
+                       incoming().treeId == existing().treeId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'treeTitle', 'ownerName', 'grantedRole', 'active', 'updatedAt'
+                       ]);
+
+      allow delete: if isSignedIn() && isValidShareCodeId(code) && existing().ownerUid == request.auth.uid;
+    }
+  }
+}

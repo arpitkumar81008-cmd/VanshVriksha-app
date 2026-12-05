@@ -1,0 +1,6 @@
+{
+  "name": "VanshVriksha",
+  "description": "Bilingual English & Hindi family tree app with Indian kinship solver, portraits, milestones, and real-time cloud sharing.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
